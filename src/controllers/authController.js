@@ -1,4 +1,13 @@
 const db = require('../config/database'); 
+const jwt = require('jsonwebtoken');
+
+// Set a secret key in your .env or fallback string
+const JWT_SECRET = process.env.JWT_SECRET || "your_super_secret_jwt_key_12345";
+
+// Helper function to sign tokens
+const generateToken = (payload) => {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '30d' });
+};
 
 // ==========================================
 // 1. CHECK IF USER EXISTS
@@ -20,7 +29,7 @@ const checkUser = (req, res) => {
 };
 
 // ==========================================
-// 2. REGISTER NEW USER
+// 2. REGISTER NEW USER (UPDATED WITH TOKEN)
 // ==========================================
 const registerUser = (req, res) => {
   const { phone, name, email } = req.body;
@@ -34,16 +43,24 @@ const registerUser = (req, res) => {
       console.error("Error in registerUser:", err);
       return res.status(500).json({ success: false, error: err.code });
     }
-    res.json({ success: true, userId: result.insertId });
+
+    const userId = result.insertId;
+
+    // Create JWT Token
+    const token = generateToken({ id: userId, phone, email });
+
+    res.json({
+      success: true,
+      message: "Registration successful",
+      userId: userId,
+      token: token, // Sent back to React Native
+      user: { id: userId, phone, name, email },
+    });
   });
 };
 
-
 // ==========================================
-// 3. LOGIN SUCCESS
-// ==========================================
-// ==========================================
-// 3. LOGIN SUCCESS (UPDATED TO RETURN USER ID)
+// 3. LOGIN SUCCESS (UPDATED WITH TOKEN)
 // ==========================================
 const loginSuccess = (req, res) => {
   const { phone } = req.body;
@@ -51,7 +68,6 @@ const loginSuccess = (req, res) => {
     return res.status(400).json({ success: false, message: "Phone number is required" });
   }
 
-  // Phone number vachi user details fetch panrom
   const sql = "SELECT id, name, email FROM users_login WHERE phone = ?";
   
   db.query(sql, [phone], (err, result) => {
@@ -64,36 +80,67 @@ const loginSuccess = (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    // Response la user ID serthu anuprom
+    const user = result[0];
+
+    // Create JWT Token
+    const token = generateToken({ id: user.id, phone: phone, email: user.email });
+
     res.json({ 
       success: true, 
       message: "Welcome back!", 
-      userId: result[0].id, // <--- Inga user ID kedaichuruchi
-      user: result[0]
+      userId: user.id,
+      token: token, // Sent back to React Native
+      user: user
     });
   });
 };
+
 // ==========================================
 // 4. GET LOGGED IN USER PROFILE
 // ==========================================
+// ==========================================
+// 4. GET LOGGED IN USER PROFILE (BY ID)
+// ==========================================
+// ==========================================
+// 4. GET LOGGED IN USER PROFILE (SAFE VERSION)
+// ==========================================
 const getLoggedInUserProfile = (req, res) => {
-  // Fixed avatarUrl to avatar_Url to match your MySQL schema structural name
-  const sql = "SELECT id, name, email, phone, avatar_Url AS avatarUrl, is_premium FROM users_login ORDER BY id DESC LIMIT 1";
+  const userId = req.body.userId || req.body.id || req.body.user_id;
 
-  db.query(sql, [], (err, result) => {
+  if (!userId) {
+    return res.status(400).json({ success: false, message: "User ID is required" });
+  }
+
+  // Use SELECT * to prevent schema/column-name errors
+  const sql = "SELECT * FROM users_login WHERE id = ?";
+
+  db.query(sql, [userId], (err, result) => {
     if (err) {
-      console.error("Database query error:", err);
-      return res.status(500).json({ success: false, error: "Database reading error" });
+      console.error("SQL Error in getLoggedInUserProfile:", err.message);
+      return res.status(500).json({ success: false, error: err.message });
     }
+
     if (result.length === 0) {
-      return res.status(404).json({ success: false, message: "No active user records found" });
+      return res.status(404).json({ success: false, message: "User not found" });
     }
-    return res.json({ success: true, user: result[0] });
+
+    const row = result[0];
+
+    // Normalize avatar and strip password/sensitive columns if present
+    const user = {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      phone: row.phone,
+      avatarUrl: row.avatar_Url || row.avatar_url || row.avatar || row.profile_image || "",
+      is_premium: row.is_premium || 0,
+    };
+
+    return res.json({ success: true, user });
   });
 };
-
 // ==========================================
-// 5. UPDATE USER PROFILE IMAGE
+// 5. UPDATE PROFILE IMAGE
 // ==========================================
 const updateProfileImage = (req, res) => {
   const { phone, avatarUrl } = req.body;
@@ -128,7 +175,7 @@ const updateProfileImage = (req, res) => {
 };
 
 // ==========================================
-// 6. UPGRADE USER TO PREMIUM PLAN
+// 6. UPGRADE TO PREMIUM PLAN
 // ==========================================
 const upgradeToPremium = (req, res) => {
   const { user_id } = req.body;
@@ -162,5 +209,5 @@ module.exports = {
   loginSuccess,
   getLoggedInUserProfile,
   updateProfileImage,
-  // upgradeToPremium // Un-commented and ready
+  upgradeToPremium,
 };

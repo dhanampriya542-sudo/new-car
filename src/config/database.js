@@ -22,9 +22,9 @@ const mysql = require("mysql2");
 
 const db = mysql.createConnection({
   host: "sql12.freesqldatabase.com",
-  user: "sql12834568",
-  password: "ZKDCfWt7N8",
-  database: "sql12834568",
+  user: "sql12839147",
+  password: "vTqqA72sie",
+  database: "sql12839147",
   port: 3306,
 });
 
